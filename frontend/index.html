@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>텍사스 홀덤</title>
+</head>
+<body>
+    <h1>텍사스 홀덤</h1>
+    <p id="balance">잔액 ₩1,000,000</p>
+
+    <section id="setup">
+        <form id="start-form">
+            <label for="blind">베팅 금액 (빅 블라인드)</label>
+            <input id="blind" type="number"
+                   value="10000" min="10000" step="10000" required>
+            <button type="submit">게임 시작</button>
+        </form>
+    </section>
+
+    <section id="table" hidden>
+        <h2 id="street"></h2>
+        <p id="position"></p>
+        <p id="pot"></p>
+        <p id="dealer"></p>
+        <p id="board"></p>
+        <p id="player"></p>
+
+        <div id="actions">
+            <button id="check">체크</button>
+            <button id="call">콜</button>
+            <label for="raise-amount">추가 베팅 금액</label>
+            <input id="raise-amount" type="number" step="10000">
+            <button id="raise">베팅 / 레이즈</button>
+            <button id="fold">폴드</button>
+        </div>
+
+        <p id="result" aria-live="polite"></p>
+        <button id="next" hidden>다음 판</button>
+    </section>
+
+    <p id="error" role="alert"></p>
+
+    <script>
+        const $ = (id) => document.getElementById(id);
+        const won = (amount) => `₩${amount.toLocaleString("ko-KR")}`;
+        let busy = false;
+
+        function render(game) {
+            $("setup").hidden = true;
+            $("table").hidden = false;
+            $("balance").textContent = `잔액 ${won(game.balance)}`;
+            $("street").textContent = game.street;
+            $("position").textContent = `내 위치: ${game.position}`;
+            $("pot").textContent = `팟: ${won(game.pot)}`;
+            $("dealer").textContent = `딜러 카드: ${game.dealer.join(" ")}`;
+            $("board").textContent = `공용 카드: ${game.board.join(" ") || "공개 전"}`;
+            $("player").textContent = `내 카드: ${game.player.join(" ")}`;
+            $("result").textContent = game.message;
+            $("actions").hidden = game.finished;
+            $("check").disabled = game.to_call > 0;
+            $("call").disabled = game.to_call === 0;
+            $("call").textContent = `콜 ${won(game.to_call)}`;
+            $("raise-amount").min = game.big_blind;
+            $("raise-amount").value = game.big_blind;
+            $("raise").disabled = game.balance < game.to_call + game.big_blind;
+            $("next").hidden = !game.finished || game.balance < 10000;
+
+            if (game.finished && game.balance < 10000) {
+                $("result").textContent += " · 잔액이 부족해 게임을 종료해요.";
+            }
+        }
+
+        async function send(path, body) {
+            if (busy) return;
+            busy = true;
+            $("error").textContent = "";
+
+            try {
+                const response = await fetch(path, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body),
+                });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        typeof data.detail === "string" ? data.detail : "입력값을 확인해 주세요."
+                    );
+                }
+                render(data);
+            } catch (error) {
+                $("error").textContent = error.message;
+            } finally {
+                busy = false;
+            }
+        }
+
+        $("start-form").addEventListener("submit", (event) => {
+            event.preventDefault();
+            send("/api/start", { big_blind: Number($("blind").value) });
+        });
+
+        for (const action of ["check", "call", "raise", "fold"]) {
+            $(action).addEventListener("click", () => {
+                const amount = action === "raise" ? Number($("raise-amount").value) : 0;
+                send("/api/action", { action, amount });
+            });
+        }
+
+        $("next").addEventListener("click", () => {
+            $("table").hidden = true;
+            $("setup").hidden = false;
+            $("blind").focus();
+        });
+    </script>
+</body>
+</html>
